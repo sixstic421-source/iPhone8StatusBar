@@ -17,6 +17,11 @@ jobs:
           distribution: 'temurin'
       - name: Accept Android SDK Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+      - name: Build Manifest
+        run: |
+          U="http://schemas."
+          U="${U}https://android.com"
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="%s">\n  <application android:label="iOS 8 Status Bar">\n    <meta-data android:name="xposedmodule" android:value="true" />\n    <meta-data android:name="xposeddescription" android:value="Status bar like iPhone 8" />\n    <meta-data android:name="xposedminversion" android:value="93" />\n    <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />\n  </application>\n</manifest>\n' "$U" > app/src/main/AndroidManifest.xml
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
