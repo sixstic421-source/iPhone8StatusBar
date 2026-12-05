@@ -69,7 +69,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) throws Throwable {
                         try {
-                            Object viewObj = XposedHelpers.getObjectField(param.thisObject, "mView");
+                            Object viewObj = findFieldRecursive(param.thisObject, "mView");
                             if (viewObj instanceof ViewGroup) {
                                 applyShadeHeader((ViewGroup) viewObj);
                             }
@@ -84,6 +84,20 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             }
         }
         XposedBridge.log("iOS8StatusBar [QS]: ShadeHeaderController не найден");
+    }
+
+    private Object findFieldRecursive(Object target, String fieldName) throws Exception {
+        Class<?> current = target.getClass();
+        while (current != null) {
+            try {
+                java.lang.reflect.Field f = current.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f.get(target);
+            } catch (NoSuchFieldException e) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private void applyMainStatusBar(ViewGroup statusBar) {
@@ -134,7 +148,6 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             return;
         }
 
-        // Скрываем имя оператора в стиле iOS (или можно оставить, если убрать эту строку)
         if (carrierText != null) {
             carrierText.setVisibility(View.GONE);
         }
@@ -153,7 +166,6 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         overlay.addView(leftBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
 
-        // KeyguardStatusBarView наследуется от RelativeLayout — addView с MATCH_PARENT безопасен
         keyguardBar.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         XposedBridge.log("iOS8StatusBar [Keyguard]: Оверлей применен");
@@ -171,7 +183,6 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             return;
         }
 
-        // В шторке дата находится слева. Если её родитель LinearLayout — вставляем иконки перед датой
         if (dateView != null && dateView.getParent() instanceof LinearLayout) {
             LinearLayout parent = (LinearLayout) dateView.getParent();
             removeFromParent(statusIcons);
