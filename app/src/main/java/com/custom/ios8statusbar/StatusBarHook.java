@@ -1,11 +1,14 @@
 package com.custom.ios8statusbar;
 
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -25,12 +28,15 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 this::applyMainStatusBar);
 
-        // 2. Экран блокировки
+        // 2. Экран блокировки (сеть и Wi-Fi слева + замок по центру статус-бара)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
-                this::applyKeyguardVisualShift);
+                this::applyKeyguardStatusBar);
 
-        // 3. Открытая шторка (Android 13-16)
+        // 3. Скрываем нижний замок на экране блокировки
+        hookBottomLockIcon(lpparam.classLoader);
+
+        // 4. Открытая шторка: строгое центрирование часов с учётом scaleX, оставляя сеть, Wi-Fi и оператора
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -58,6 +64,30 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         }
     }
 
+    private void hookBottomLockIcon(ClassLoader classLoader) {
+        String[] lockViewClasses = {
+                "com.android.keyguard.LockIconView",
+                "com.android.systemui.keyguard.ui.view.DeviceEntryIconView"
+        };
+        for (String clsName : lockViewClasses) {
+            try {
+                Class<?> clazz = XposedHelpers.findClass(clsName, classLoader);
+                XposedBridge.hookAllMethods(clazz, "onFinishInflate", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View) {
+                            final View v = (View) param.thisObject;
+                            v.setScaleX(0f);
+                            v.setScaleY(0f);
+                            v.setAlpha(0f);
+                        }
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private void hookShadeHeader(ClassLoader classLoader) {
         String[] candidates = {
                 "com.android.systemui.shade.ShadeHeaderController",
@@ -72,7 +102,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                         try {
                             Object viewObj = findFieldRecursive(param.thisObject, "mView");
                             if (viewObj instanceof ViewGroup) {
-                                applyShadeVisualShift((ViewGroup) viewObj);
+                                applyShadeClockCenter((ViewGroup) viewObj);
                             }
                         } catch (Throwable inner) {
                             XposedBridge.log("iOS8StatusBar [Ошибка ShadeHeader]: " + inner);
@@ -139,13 +169,29 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void applyKeyguardVisualShift(ViewGroup keyguardBar) {
+    private void applyKeyguardStatusBar(ViewGroup keyguardBar) {
         if ("ios8_kg_done".equals(keyguardBar.getTag())) return;
         keyguardBar.setTag("ios8_kg_done");
         final Context context = keyguardBar.getContext();
 
         final View statusIcons = findByName(keyguardBar, context, "statusIcons");
         final View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
+
+        ImageView topLock = new ImageView(context);
+        int lockResId = context.getResources().getIdentifier("ic_lock_lock", "drawable", "android");
+        if (lockResId != 0) {
+            Drawable d = context.getDrawable(lockResId);
+            if (d != null) {
+                d = d.mutate();
+                d.setTint(Color.WHITE);
+                topLock.setImageDrawable(d);
+            }
+        }
+        int iconSize = dpToPx(context, 14);
+        FrameLayout centerLockHolder = new FrameLayout(context);
+        centerLockHolder.addView(topLock, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+        keyguardBar.addView(centerLockHolder, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         if (statusIcons == null) return;
 
@@ -167,61 +213,43 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         });
     }
 
-    private void applyShadeVisualShift(final ViewGroup header) {
+    private void applyShadeClockCenter(final ViewGroup header) {
         if ("ios8_qs_done".equals(header.getTag())) return;
         header.setTag("ios8_qs_done");
         final Context context = header.getContext();
 
-        final View statusIcons = findByName(header, context, "statusIcons");
         final View dateView = findByName(header, context, "date");
         final View clockView = findByName(header, context, "clock");
-        final View carrierGroup = findByName(header, context, "carrier_group");
 
         header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
 
-                // 1. Скрываем дату и оператора в шторке, чтобы оставить только часы по центру
                 if (dateView != null && dateView.getVisibility() != View.GONE) {
                     dateView.setVisibility(View.GONE);
                 }
-                if (carrierGroup != null && carrierGroup.getVisibility() != View.GONE) {
-                    carrierGroup.setVisibility(View.GONE);
-                }
 
-                // 2. Ставим часы строго по центру экрана
                 if (clockView != null && clockView.getWidth() > 0) {
-                    int[] clockLoc = new int[2];
-                    clockView.getLocationOnScreen(clockLoc);
-                    float rawClockX = clockLoc[0] - clockView.getTranslationX();
-                    float centerTargetX = (screenWidth - clockView.getWidth()) / 2f;
-                    clockView.setTranslationX(centerTargetX - rawClockX);
-                }
-
-                // 3. Ставим иконки сети и Wi-Fi в левый угол (только если они ещё не уехали за экран)
-                if (statusIcons != null && statusIcons.getWidth() > 0) {
-                    int[] iconLoc = new int[2];
-                    statusIcons.getLocationOnScreen(iconLoc);
-                    float rawIconX = iconLoc[0] - statusIcons.getTranslationX();
-                    float leftTargetX = dpToPx(context, 14);
-                    if (rawIconX > leftTargetX) {
-                        statusIcons.setTranslationX(leftTargetX - rawIconX);
-                    }
-                }
-                return true;
-            }
-        });
-    }
-
-    private View findByName(View root, Context context, String name) {
-        int id = context.getResources().getIdentifier(name, "id", "com.android.systemui");
-        return id != 0 ? root.findViewById(id) : null;
-    }
-
-    private void removeFromParent(View view) {
-        if (view != null && view.getParent() instanceof ViewGroup) {
-            ((ViewGroup) view.getParent()).removeView(view);
-        }
-    }
+clockView.setPivotX(0f);
+float visualWidth = clockView.getWidth() * clockView.getScaleX();
+int[] clockLoc = new int[2];
+clockView.getLocationOnScreen(clockLoc);
+float rawLeftX = clockLoc[0] - clockView.getTranslationX();
+float centerTargetX = (screenWidth - visualWidth) / 2f;
+clockView.setTranslationX(centerTargetX - rawLeftX);
+}
+return true;
+}
+});
+}
+private View findByName(View root, Context context, String name) {
+int id = context.getResources().getIdentifier(name, "id", "com.android.systemui");
+return id != 0 ? root.findViewById(id) : null;
+}
+private void removeFromParent(View view) {
+if (view != null && view.getParent() instanceof ViewGroup) {
+((ViewGroup) view.getParent()).removeView(view);
+}
+}
 }
