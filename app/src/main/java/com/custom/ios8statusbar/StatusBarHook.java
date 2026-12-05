@@ -19,20 +19,18 @@ public class StatusBarHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         if (!lpparam.packageName.equals("com.android.systemui")) return;
 
-        // 1. Основной статус-бар (рабочий стол и приложения) — проверенный вариант
+        // 1. Основной статус-бар (рабочий стол / приложения)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 this::applyMainStatusBar);
 
-        // 2. Экран блокировки (безопасное наложение без поломки ConstraintLayout)
+        // 2. Статус-бар на экране блокировки
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
-                this::applyKeyguardSafe);
+                this::applyKeyguardOverlay);
 
-        // 3. Верхняя полоска в открытой шторке
-        hookViewInflate(lpparam.classLoader,
-                "com.android.systemui.qs.QuickStatusBarHeader",
-                this::applyQsSafe);
+        // 3. Верхняя панель открытой шторки (Android 14-16)
+        hookShadeHeader(lpparam.classLoader);
     }
 
     private interface ViewAction {
@@ -50,7 +48,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                             action.run((ViewGroup) param.thisObject);
                         }
                     } catch (Throwable inner) {
-                        XposedBridge.log("iOS8StatusBar [Ошибка внутри " + className + "]: " + inner);
+                        XposedBridge.log("iOS8StatusBar [Ошибка " + className + "]: " + inner);
                     }
                 }
             });
@@ -59,7 +57,35 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         }
     }
 
-    // 1. Основной экран: Сеть/Wi-Fi слева, Часы по центру, Батарея справа
+    private void hookShadeHeader(ClassLoader classLoader) {
+        String[] candidates = {
+                "com.android.systemui.shade.ShadeHeaderController",
+                "com.android.systemui.shade.LargeScreenShadeHeaderController"
+        };
+        for (String className : candidates) {
+            try {
+                Class<?> clazz = XposedHelpers.findClass(className, classLoader);
+                XposedBridge.hookAllMethods(clazz, "onViewAttached", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) throws Throwable {
+                        try {
+                            Object viewObj = XposedHelpers.getObjectField(param.thisObject, "mView");
+                            if (viewObj instanceof ViewGroup) {
+                                applyShadeHeader((ViewGroup) viewObj);
+                            }
+                        } catch (Throwable inner) {
+                            XposedBridge.log("iOS8StatusBar [Ошибка ShadeHeader]: " + inner);
+                        }
+                    }
+                });
+                XposedBridge.log("iOS8StatusBar [QS]: Хук успешно установлен на " + className);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        XposedBridge.log("iOS8StatusBar [QS]: ShadeHeaderController не найден");
+    }
+
     private void applyMainStatusBar(ViewGroup statusBar) {
         if (statusBar.findViewWithTag("ios8_main") != null) return;
         Context context = statusBar.getContext();
@@ -96,8 +122,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    // 2. Экран блокировки: выравниваем сеть/Wi-Fi слева без поломки ConstraintLayout
-    private void applyKeyguardSafe(ViewGroup keyguardBar) {
+    private void applyKeyguardOverlay(ViewGroup keyguardBar) {
         if (keyguardBar.findViewWithTag("ios8_kg") != null) return;
         Context context = keyguardBar.getContext();
 
@@ -109,45 +134,56 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             return;
         }
 
-        // Если оператор (lifecell) лежит в обычном LinearLayout или FrameLayout, просто ставим иконки перед ним
-        if (carrierText != null && carrierText.getParent() instanceof LinearLayout) {
-            LinearLayout parent = (LinearLayout) carrierText.getParent();
-            removeFromParent(statusIcons);
-            int idx = parent.indexOfChild(carrierText);
-            statusIcons.setPadding(0, 0, 12, 0);
-            parent.addView(statusIcons, Math.max(0, idx), new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            parent.setTag("ios8_kg");
-            XposedBridge.log("iOS8StatusBar [Keyguard]: Успешно вставлено перед оператором");
-        } else {
-            XposedBridge.log("iOS8StatusBar [Keyguard]: Родитель оператора не LinearLayout ("
-                    + (carrierText != null && carrierText.getParent() != null ? carrierText.getParent().getClass().getSimpleName() : "null") + ")");
+        // Скрываем имя оператора в стиле iOS (или можно оставить, если убрать эту строку)
+        if (carrierText != null) {
+            carrierText.setVisibility(View.GONE);
         }
+
+        removeFromParent(statusIcons);
+
+        FrameLayout overlay = new FrameLayout(context);
+        overlay.setTag("ios8_kg");
+
+        LinearLayout leftBox = new LinearLayout(context);
+        leftBox.setOrientation(LinearLayout.HORIZONTAL);
+        leftBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        leftBox.setPadding(28, 0, 0, 0);
+        leftBox.addView(statusIcons);
+
+        overlay.addView(leftBox, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+
+        // KeyguardStatusBarView наследуется от RelativeLayout — addView с MATCH_PARENT безопасен
+        keyguardBar.addView(overlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        XposedBridge.log("iOS8StatusBar [Keyguard]: Оверлей применен");
     }
 
-    // 3. Открытая шторка: безопасная проверка LinearLayout
-    private void applyQsSafe(ViewGroup qsHeader) {
-        if (qsHeader.findViewWithTag("ios8_qs") != null) return;
-        Context context = qsHeader.getContext();
+    private void applyShadeHeader(ViewGroup header) {
+        if (header.findViewWithTag("ios8_qs") != null) return;
+        Context context = header.getContext();
 
-        View statusIcons = findByName(qsHeader, context, "statusIcons");
-        View dateView = findByName(qsHeader, context, "date");
+        View statusIcons = findByName(header, context, "statusIcons");
+        View dateView = findByName(header, context, "date");
 
         if (statusIcons == null) {
-            XposedBridge.log("iOS8StatusBar [QS]: statusIcons не найден в QuickStatusBarHeader");
+            XposedBridge.log("iOS8StatusBar [QS]: statusIcons не найден в " + header.getClass().getSimpleName());
             return;
         }
 
+        // В шторке дата находится слева. Если её родитель LinearLayout — вставляем иконки перед датой
         if (dateView != null && dateView.getParent() instanceof LinearLayout) {
             LinearLayout parent = (LinearLayout) dateView.getParent();
             removeFromParent(statusIcons);
-            statusIcons.setPadding(16, 0, 0, 0);
-            parent.addView(statusIcons, new LinearLayout.LayoutParams(
+            statusIcons.setPadding(0, 0, 16, 0);
+            parent.addView(statusIcons, 0, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             parent.setTag("ios8_qs");
-            XposedBridge.log("iOS8StatusBar [QS]: Успешно вставлено в шторку");
+            XposedBridge.log("iOS8StatusBar [QS]: Иконки вставлены перед датой");
         } else {
-            XposedBridge.log("iOS8StatusBar [QS]: Родитель даты не LinearLayout");
+            XposedBridge.log("iOS8StatusBar [QS]: header=" + header.getClass().getSimpleName()
+                    + ", dateParent=" + (dateView != null && dateView.getParent() != null
+                    ? dateView.getParent().getClass().getSimpleName() : "null"));
         }
     }
 
