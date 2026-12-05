@@ -19,6 +19,48 @@ jobs:
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
       - name: Decode Clean Manifest
         run: echo "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1hbmlmZXN0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCI+CiAgPGFwcGxpY2F0aW9uIGFuZHJvaWQ6bGFiZWw9ImlPUyA4IFN0YXR1cyBCYXIiPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZG1vZHVsZSIgYW5kcm9pZDp2YWx1ZT0idHJ1ZSIgLz4KICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRkZXNjcmlwdGlvbiIgYW5kcm9pZDp2YWx1ZT0iU3RhdHVzIGJhciBsaWtlIGlQaG9uZSA4IiAvPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZG1pbnZlcnNpb24iIGFuZHJvaWQ6dmFsdWU9IjkzIiAvPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZHNjb3BlIiBhbmRyb2lkOnJlc291cmNlPSJAYXJyYXkveHBvc2VkX3Njb3BlIiAvPgogIDwvYXBwbGljYXRpb24+CjwvbWFuaWZlc3Q+Cg==" | base64 -d > app/src/main/AndroidManifest.xml
+      - name: Setup Xposed Stubs
+        run: |
+          mkdir -p app/libs/de/robv/android/xposed/callbacks
+          cat << 'EOF' > app/libs/de/robv/android/xposed/IXposedHookLoadPackage.java
+          package de.robv.android.xposed;
+          import de.robv.android.xposed.callbacks.XC_LoadPackage;
+          public interface IXposedHookLoadPackage {
+              void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable;
+          }
+          EOF
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XC_MethodHook.java
+          package de.robv.android.xposed;
+          public abstract class XC_MethodHook {
+              public static class MethodHookParam { public Object thisObject; public Object[] args; }
+              protected void beforeHookedMethod(MethodHookParam param) throws Throwable {}
+              protected void afterHookedMethod(MethodHookParam param) throws Throwable {}
+          }
+          EOF
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XposedBridge.java
+          package de.robv.android.xposed;
+          import java.util.Set;
+          public class XposedBridge {
+              public static void log(String text) {}
+              public static void log(Throwable t) {}
+              public static Set<Object> hookAllMethods(Class<?> hookClass, String methodName, XC_MethodHook callback) { return null; }
+          }
+          EOF
+          cat << 'EOF' > app/libs/de/robv/android/xposed/XposedHelpers.java
+          package de.robv.android.xposed;
+          public class XposedHelpers {
+              public static Class<?> findClass(String className, ClassLoader classLoader) { return null; }
+          }
+          EOF
+          cat << 'EOF' > app/libs/de/robv/android/xposed/callbacks/XC_LoadPackage.java
+          package de.robv.android.xposed.callbacks;
+          public class XC_LoadPackage {
+              public static class LoadPackageParam { public String packageName; public ClassLoader classLoader; }
+          }
+          EOF
+          javac -d app/libs $(find app/libs -name "*.java")
+          jar cf app/libs/xposed-api.jar -C app/libs de
+          rm -rf app/libs/de
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
