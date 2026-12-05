@@ -34,7 +34,7 @@
 
 | Home Screen | Lockscreen | Quick Settings |
 | :---: | :---: | :---: |
-| <img src="screenshots/home.jpg" width="240"/> | <img src="screenshots/lockscreen.jpg" width="240"/> | <img src="screenshots/qs.jpg" width="240"/> |
+| <img src="screenshot/home.jpg" width="240"/> | <img src="screenshot/lockscreen.jpg" width="240"/> | <img src="screenshot/qs.jpg" width="240"/> |
 
 ---
 
