@@ -38,7 +38,10 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         // 3. Полное скрытие нижнего замка на экране блокировки
         hookBottomLockIcon(lpparam.classLoader);
 
-        // 4. Открытая и компактная шторка: дата слева, часы строго по центру без увеличения
+        // 4. Блокируем увеличение шрифта часов в шторке на уровне TextView.setTextSize
+        hookShadeClockTextSize();
+
+        // 5. Открытая и компактная шторка: дата слева, часы строго по центру в ряд с датой
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -63,6 +66,35 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             });
         } catch (Throwable t) {
             XposedBridge.log("iOS8StatusBar [Класс не найден " + className + "]: " + t.getMessage());
+        }
+    }
+
+    private void hookShadeClockTextSize() {
+        try {
+            XposedBridge.hookAllMethods(TextView.class, "setTextSize", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (!(param.thisObject instanceof TextView)) return;
+                    TextView tv = (TextView) param.thisObject;
+                    if (!"ios8_shade_clock".equals(tv.getTag())) return;
+
+                    Context ctx = tv.getContext();
+                    float maxPx = dpToPx(ctx, 14.5f);
+                    if (param.args.length == 1 && param.args[0] instanceof Float) {
+                        float sp = (Float) param.args[0];
+                        if (sp > 14.5f) param.args[0] = 14f;
+                    } else if (param.args.length == 2 && param.args[0] instanceof Integer && param.args[1] instanceof Float) {
+                        int unit = (Integer) param.args[0];
+                        float val = (Float) param.args[1];
+                        float px = TypedValue.applyDimension(unit, val, ctx.getResources().getDisplayMetrics());
+                        if (px > maxPx) {
+                            param.args[0] = TypedValue.COMPLEX_UNIT_PX;
+                            param.args[1] = maxPx;
+                        }
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
         }
     }
 
@@ -197,39 +229,35 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         if ("ios8_kg_done".equals(keyguardBar.getTag())) return;
         keyguardBar.setTag("ios8_kg_done");
         final Context context = keyguardBar.getContext();
-
-        final View statusIcons = findByName(keyguardBar, context, "statusIcons");
-        final View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
-
-        ImageView topLock = new ImageView(context);
-        int lockResId = context.getResources().getIdentifier("ic_lock_lock", "drawable", "android");
-        if (lockResId != 0) {
-            Drawable d = context.getDrawable(lockResId);
-            if (d != null) {
-                d = d.mutate();
-                d.setTint(Color.WHITE);
-                topLock.setImageDrawable(d);
-            }
-        }
-        int iconSize = dpToPx(context, 14);
-        FrameLayout centerLockHolder = new FrameLayout(context);
-        centerLockHolder.addView(topLock, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
-        keyguardBar.addView(centerLockHolder, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        if (statusIcons == null) return;
-
-        keyguardBar.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                if (carrierText != null && carrierText.getVisibility() != View.GONE) {
-                    carrierText.setVisibility(View.GONE);
-                }
-                int[] loc = new int[2];
-                statusIcons.getLocationOnScreen(loc);
-                float currentX = loc[0] - statusIcons.getTranslationX();
-                float targetX = dpToPx(context, 10);
-                if (currentX > 0) {
+final View statusIcons = findByName(keyguardBar, context, "statusIcons");
+final View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
+ImageView topLock = new ImageView(context);
+int lockResId = context.getResources().getIdentifier("ic_lock_lock", "drawable", "android");
+if (lockResId != 0) {
+Drawable d = context.getDrawable(lockResId);
+if (d != null) {
+d = d.mutate();
+d.setTint(Color.WHITE);
+topLock.setImageDrawable(d);
+}
+}
+int iconSize = dpToPx(context, 14);
+FrameLayout centerLockHolder = new FrameLayout(context);
+centerLockHolder.addView(topLock, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+keyguardBar.addView(centerLockHolder, new ViewGroup.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+if (statusIcons == null) return;
+keyguardBar.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+@Override
+public boolean onPreDraw() {
+if (carrierText != null && carrierText.getVisibility() != View.GONE) {
+carrierText.setVisibility(View.GONE);
+}
+int[] loc = new int[2];
+statusIcons.getLocationOnScreen(loc);
+float currentX = loc[0] - statusIcons.getTranslationX();
+float targetX = dpToPx(context, 10);
+if (currentX > 0) {
 statusIcons.setTranslationX(targetX - currentX);
 }
 return true;
@@ -244,12 +272,18 @@ final View clockView = findByName(header, context, "clock");
 final View dateView = findByName(header, context, "date");
 final View carrierGroup = findByName(header, context, "carrier_group");
 final View systemIcons = findByName(header, context, "shade_header_system_icons");
-final float fixedClockPx = (clockView instanceof TextView)
-? ((TextView) clockView).getTextSize()
-: dpToPx(context, 14);
-final Runnable updateLayout = new Runnable() {
+if (clockView != null) {
+clockView.setTag("ios8_shade_clock");
+if (clockView instanceof TextView && dateView instanceof TextView) {
+float datePx = ((TextView) dateView).getTextSize();
+if (datePx > 0f) {
+((TextView) clockView).setTextSize(TypedValue.COMPLEX_UNIT_PX, datePx);
+}
+}
+}
+header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
 @Override
-public void run() {
+public boolean onPreDraw() {
 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
 // 1. Дата строго слева (16dp) в компактной и раскрытой шторке
 if (dateView != null && dateView.getWidth() > 0) {
@@ -262,16 +296,7 @@ float rawDateLeftX = dateLoc[0] - dateView.getTranslationX();
 float leftMarginPx = dpToPx(context, 16);
 dateView.setTranslationX(leftMarginPx - rawDateLeftX);
 }
-// 2. Блокируем любое увеличение шрифта или масштаба часов
-if (clockView instanceof TextView) {
-TextView clockTv = (TextView) clockView;
-float targetPx = (dateView instanceof TextView && ((TextView) dateView).getTextSize() > 0f)
-? ((TextView) dateView).getTextSize()
-: fixedClockPx;
-if (Math.abs(clockTv.getTextSize() - targetPx) > 0.2f) {
-clockTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, targetPx);
-}
-}
+// 2. Часы всегда в масштабе 1.0f строго по центру в ряд с датой и плавно исчезают/появляются
 if (clockView != null && clockView.getWidth() > 0) {
 clockView.setPivotX(0f);
 clockView.setPivotY(0f);
@@ -299,15 +324,6 @@ float targetCenterY = refLoc[1] + (refView.getHeight() - clockView.getHeight()) 
 clockView.setTranslationY(targetCenterY - rawTopY);
 }
 }
-}
-};
-if (clockView != null) {
-clockView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> updateLayout.run());
-}
-header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-@Override
-public boolean onPreDraw() {
-updateLayout.run();
 return true;
 }
 });
