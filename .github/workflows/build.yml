@@ -24,4 +24,3 @@ jobs:
         with:
           name: iOS8StatusBar-Module
           path: app/build/outputs/apk/debug/*.apk
-І
