@@ -28,15 +28,15 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 this::applyMainStatusBar);
 
-        // 2. Экран блокировки (сеть и Wi-Fi слева + замок по центру статус-бара)
+        // 2. Экран блокировки (сеть/Wi-Fi слева + замок по центру статус-бара)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
                 this::applyKeyguardStatusBar);
 
-        // 3. Скрываем нижний замок на экране блокировки
+        // 3. Полное скрытие нижнего замка на экране блокировки (Android 14–16)
         hookBottomLockIcon(lpparam.classLoader);
 
-        // 4. Открытая шторка: строгое центрирование часов с учётом scaleX, оставляя сеть, Wi-Fi и оператора
+        // 4. Открытая шторка: дата слева остаётся, часы по центру и одного размера с текстом оператора/батареи
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -72,20 +72,42 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         for (String clsName : lockViewClasses) {
             try {
                 Class<?> clazz = XposedHelpers.findClass(clsName, classLoader);
+                XposedBridge.hookAllMethods(clazz, "onAttachedToWindow", new XC_MethodHook() {
+                    @Override
+                    protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.thisObject instanceof View) {
+                            hideLockForever((View) param.thisObject);
+                        }
+                    }
+                });
                 XposedBridge.hookAllMethods(clazz, "onFinishInflate", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         if (param.thisObject instanceof View) {
-                            final View v = (View) param.thisObject;
-                            v.setScaleX(0f);
-                            v.setScaleY(0f);
-                            v.setAlpha(0f);
+                            hideLockForever((View) param.thisObject);
                         }
                     }
                 });
             } catch (Throwable ignored) {
             }
         }
+    }
+
+    private void hideLockForever(final View v) {
+        v.setVisibility(View.GONE);
+        v.setAlpha(0f);
+        v.setScaleX(0f);
+        v.setScaleY(0f);
+        v.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+                if (v.getAlpha() != 0f) v.setAlpha(0f);
+                if (v.getScaleX() != 0f) v.setScaleX(0f);
+                if (v.getScaleY() != 0f) v.setScaleY(0f);
+                return true;
+            }
+        });
     }
 
     private void hookShadeHeader(ClassLoader classLoader) {
@@ -206,38 +228,46 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 float currentX = loc[0] - statusIcons.getTranslationX();
                 float targetX = dpToPx(context, 10);
                 if (currentX > 0) {
-                    statusIcons.setTranslationX(targetX - currentX);
-                }
-                return true;
-            }
-        });
-    }
-
-    private void applyShadeClockCenter(final ViewGroup header) {
-        if ("ios8_qs_done".equals(header.getTag())) return;
-        header.setTag("ios8_qs_done");
-        final Context context = header.getContext();
-
-        final View dateView = findByName(header, context, "date");
-        final View clockView = findByName(header, context, "clock");
-
-        header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-
-                if (dateView != null && dateView.getVisibility() != View.GONE) {
-                    dateView.setVisibility(View.GONE);
-                }
-
-                if (clockView != null && clockView.getWidth() > 0) {
+statusIcons.setTranslationX(targetX - currentX);
+}
+return true;
+}
+});
+}
+private void applyShadeClockCenter(final ViewGroup header) {
+if ("ios8_qs_done".equals(header.getTag())) return;
+header.setTag("ios8_qs_done");
+final Context context = header.getContext();
+final View clockView = findByName(header, context, "clock");
+final View dateView = findByName(header, context, "date");
+final View carrierGroup = findByName(header, context, "carrier_group");
+header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+@Override
+public boolean onPreDraw() {
+int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+// Возвращаем дату слева (на случай если MotionLayout скрывает её при анимации)
+if (dateView != null && dateView.getVisibility() == View.GONE) {
+dateView.setVisibility(View.VISIBLE);
+}
+// Фиксируем масштаб часов 1.0f (как в статус-баре, одного размера с lifecell/батареей) и ставим строго по центру
+if (clockView != null && clockView.getWidth() > 0) {
 clockView.setPivotX(0f);
-float visualWidth = clockView.getWidth() * clockView.getScaleX();
+clockView.setScaleX(1.0f);
+clockView.setScaleY(1.0f);
 int[] clockLoc = new int[2];
 clockView.getLocationOnScreen(clockLoc);
 float rawLeftX = clockLoc[0] - clockView.getTranslationX();
-float centerTargetX = (screenWidth - visualWidth) / 2f;
+float centerTargetX = (screenWidth - clockView.getWidth()) / 2f;
 clockView.setTranslationX(centerTargetX - rawLeftX);
+// Выравниваем часы по вертикали на одну линию с оператором/иконками в верхней строке шторки
+View refView = (carrierGroup != null && carrierGroup.getHeight() > 0) ? carrierGroup : dateView;
+if (refView != null && refView.getHeight() > 0) {
+int[] refLoc = new int[2];
+refView.getLocationOnScreen(refLoc);
+float rawTopY = clockLoc[1] - clockView.getTranslationY();
+float targetCenterY = refLoc[1] + (refView.getHeight() - clockView.getHeight()) / 2f;
+clockView.setTranslationY(targetCenterY - rawTopY);
+}
 }
 return true;
 }
