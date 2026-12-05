@@ -17,8 +17,11 @@ jobs:
           distribution: 'temurin'
       - name: Accept Android SDK Licenses
         run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-      - name: Decode Clean Manifest
-        run: echo "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1hbmlmZXN0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCI+CiAgPGFwcGxpY2F0aW9uIGFuZHJvaWQ6bGFiZWw9ImlPUyA4IFN0YXR1cyBCYXIiPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZG1vZHVsZSIgYW5kcm9pZDp2YWx1ZT0idHJ1ZSIgLz4KICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRkZXNjcmlwdGlvbiIgYW5kcm9pZDp2YWx1ZT0iU3RhdHVzIGJhciBsaWtlIGlQaG9uZSA4IiAvPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZG1pbnZlcnNpb24iIGFuZHJvaWQ6dmFsdWU9IjkzIiAvPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZHNjb3BlIiBhbmRyb2lkOnJlc291cmNlPSJAYXJyYXkveHBvc2VkX3Njb3BlIiAvPgogIDwvYXBwbGljYXRpb24+CjwvbWFuaWZlc3Q+Cg==" | base64 -d > app/src/main/AndroidManifest.xml
+      - name: Restore Gradle Configs and Manifest
+        run: |
+          echo "cGx1Z2lucyB7CiAgICBpZCAnY29tLmFuZHJvaWQuYXBwbGljYXRpb24nIHZlcnNpb24gJzguMi4yJyBhcHBseSBmYWxzZQp9Cg==" | base64 -d > build.gradle
+          echo "cGx1Z2luTWFuYWdlbWVudCB7CiAgICByZXBvc2l0b3JpZXMgewogICAgICAgIGdvb2dsZSgpCiAgICAgICAgbWF2ZW5DZW50cmFsKCkKICAgICAgICBncmFkbGVQbHVnaW5Qb3J0YWwoKQogICAgfQp9CmRlcGVuZGVuY3lSZXNvbHV0aW9uTWFuYWdlbWVudCB7CiAgICByZXBvc2l0b3JpZXNNb2RlLnNldChSZXBvc2l0b3JpZXNNb2RlLkZBSUxfT05fUFJPSkVDVF9SRVBPUykKICAgIHJlcG9zaXRvcmllcyB7CiAgICAgICAgZ29vZ2xlKCkKICAgICAgICBtYXZlbkNlbnRyYWwoKQogICAgfQp9CnJvb3RQcm9qZWN0Lm5hbWUgPSAiaVBob25lOFN0YXR1c0JhciIKaW5jbHVkZSAnOmFwcCcK" | base64 -d > settings.gradle
+          echo "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPG1hbmlmZXN0IHhtbG5zOmFuZHJvaWQ9Imh0dHA6Ly9zY2hlbWFzLmFuZHJvaWQuY29tL2Fway9yZXMvYW5kcm9pZCI+CiAgPGFwcGxpY2F0aW9uIGFuZHJvaWQ6bGFiZWw9ImlPUyA4IFN0YXR1cyBCYXIiPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZG1vZHVsZSIgYW5kcm9pZDp2YWx1ZT0idHJ1ZSIgLz4KICAgIDxtZXRhLWRhdGEgYW5kcm9pZDpuYW1lPSJ4cG9zZWRkZXNjcmlwdGlvbiIgYW5kcm9pZDp2YWx1ZT0iU3RhdHVzIGJhciBsaWtlIGlQaG9uZSA4IiAvPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZG1pbnZlcnNpb24iIGFuZHJvaWQ6dmFsdWU9IjkzIiAvPgogICAgPG1ldGEtZGF0YSBhbmRyb2lkOm5hbWU9Inhwb3NlZHNjb3BlIiBhbmRyb2lkOnJlc291cmNlPSJAYXJyYXkveHBvc2VkX3Njb3BlIiAvPgogIDwvYXBwbGljYXRpb24+CjwvbWFuaWZlc3Q+Cg==" | base64 -d > app/src/main/AndroidManifest.xml
       - name: Setup Xposed Stubs
         run: |
           mkdir -p app/libs/de/robv/android/xposed/callbacks
