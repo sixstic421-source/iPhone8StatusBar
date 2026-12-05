@@ -33,10 +33,10 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
                 this::applyKeyguardStatusBar);
 
-        // 3. Полное скрытие нижнего замка на экране блокировки (Android 14–16)
+        // 3. Полное скрытие нижнего замка на экране блокировки
         hookBottomLockIcon(lpparam.classLoader);
 
-        // 4. Открытая шторка: дата слева остаётся, часы по центру и одного размера с текстом оператора/батареи
+        // 4. Открытая шторка: дата фиксирована слева, часы без увеличения строго по центру в ряд с датой и плавно исчезают/появляются
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -245,22 +245,33 @@ header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDraw
 @Override
 public boolean onPreDraw() {
 int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
-// Возвращаем дату слева (на случай если MotionLayout скрывает её при анимации)
-if (dateView != null && dateView.getVisibility() == View.GONE) {
+// 1. Не даём дате (Сб, 5 дек.) уезжать вправо при раскрытии шторки
+if (dateView != null) {
+if (dateView.getVisibility() == View.GONE) {
 dateView.setVisibility(View.VISIBLE);
 }
-// Фиксируем масштаб часов 1.0f (как в статус-баре, одного размера с lifecell/батареей) и ставим строго по центру
+if (dateView.getTranslationX() != 0f) {
+dateView.setTranslationX(0f);
+}
+}
+// 2. Часы без увеличения (scale 1.0), строго по центру в ряд с датой и плавно исчезают/появляются вместе со шторкой
 if (clockView != null && clockView.getWidth() > 0) {
 clockView.setPivotX(0f);
 clockView.setScaleX(1.0f);
 clockView.setScaleY(1.0f);
+// Синхронизируем прозрачность часов с общим контейнером шторки для плавного появления/исчезновения
+float targetAlpha = header.getAlpha();
+if (dateView != null && dateView.getAlpha() < targetAlpha) {
+targetAlpha = dateView.getAlpha();
+}
+clockView.setAlpha(targetAlpha);
 int[] clockLoc = new int[2];
 clockView.getLocationOnScreen(clockLoc);
 float rawLeftX = clockLoc[0] - clockView.getTranslationX();
 float centerTargetX = (screenWidth - clockView.getWidth()) / 2f;
 clockView.setTranslationX(centerTargetX - rawLeftX);
-// Выравниваем часы по вертикали на одну линию с оператором/иконками в верхней строке шторки
-View refView = (carrierGroup != null && carrierGroup.getHeight() > 0) ? carrierGroup : dateView;
+// Выравниваем строго по линии с датой (Сб, 5 дек.) и иконками сети/батареи
+View refView = (dateView != null && dateView.getHeight() > 0) ? dateView : carrierGroup;
 if (refView != null && refView.getHeight() > 0) {
 int[] refLoc = new int[2];
 refView.getLocationOnScreen(refLoc);
