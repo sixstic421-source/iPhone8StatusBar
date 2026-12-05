@@ -19,17 +19,17 @@ public class StatusBarHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         if (!lpparam.packageName.equals("com.android.systemui")) return;
 
-        // 1. Основной статус-бар (рабочий стол / приложения)
+        // 1. Основной статус-бар (стабильный)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 this::applyMainStatusBar);
 
-        // 2. Статус-бар на экране блокировки
+        // 2. Диагностика экрана блокировки (без перемещения View)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
-                this::applyKeyguardOverlay);
+                root -> dumpHierarchy("Keyguard", root));
 
-        // 3. Верхняя панель открытой шторки (Android 14-16)
+        // 3. Диагностика шторки (без перемещения View)
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -71,19 +71,33 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                         try {
                             Object viewObj = findFieldRecursive(param.thisObject, "mView");
                             if (viewObj instanceof ViewGroup) {
-                                applyShadeHeader((ViewGroup) viewObj);
+                                dumpHierarchy("QS", (ViewGroup) viewObj);
                             }
                         } catch (Throwable inner) {
                             XposedBridge.log("iOS8StatusBar [Ошибка ShadeHeader]: " + inner);
                         }
                     }
                 });
-                XposedBridge.log("iOS8StatusBar [QS]: Хук успешно установлен на " + className);
                 return;
             } catch (Throwable ignored) {
             }
         }
-        XposedBridge.log("iOS8StatusBar [QS]: ShadeHeaderController не найден");
+    }
+
+    private void dumpHierarchy(String tag, ViewGroup root) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("iOS8StatusBar [").append(tag).append("] root=").append(root.getClass().getSimpleName()).append(" | ");
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            String idName = "no_id";
+            if (child.getId() != View.NO_ID) {
+                try {
+                    idName = root.getResources().getResourceEntryName(child.getId());
+                } catch (Exception ignored) {}
+            }
+            sb.append(idName).append("(").append(child.getClass().getSimpleName()).append("), ");
+        }
+        XposedBridge.log(sb.toString());
     }
 
     private Object findFieldRecursive(Object target, String fieldName) throws Exception {
@@ -134,68 +148,6 @@ public class StatusBarHook implements IXposedHookLoadPackage {
 
         statusBar.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    }
-
-    private void applyKeyguardOverlay(ViewGroup keyguardBar) {
-        if (keyguardBar.findViewWithTag("ios8_kg") != null) return;
-        Context context = keyguardBar.getContext();
-
-        View statusIcons = findByName(keyguardBar, context, "statusIcons");
-        View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
-
-        if (statusIcons == null) {
-            XposedBridge.log("iOS8StatusBar [Keyguard]: statusIcons не найден");
-            return;
-        }
-
-        if (carrierText != null) {
-            carrierText.setVisibility(View.GONE);
-        }
-
-        removeFromParent(statusIcons);
-
-        FrameLayout overlay = new FrameLayout(context);
-        overlay.setTag("ios8_kg");
-
-        LinearLayout leftBox = new LinearLayout(context);
-        leftBox.setOrientation(LinearLayout.HORIZONTAL);
-        leftBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        leftBox.setPadding(28, 0, 0, 0);
-        leftBox.addView(statusIcons);
-
-        overlay.addView(leftBox, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
-
-        keyguardBar.addView(overlay, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        XposedBridge.log("iOS8StatusBar [Keyguard]: Оверлей применен");
-    }
-
-    private void applyShadeHeader(ViewGroup header) {
-        if (header.findViewWithTag("ios8_qs") != null) return;
-        Context context = header.getContext();
-
-        View statusIcons = findByName(header, context, "statusIcons");
-        View dateView = findByName(header, context, "date");
-
-        if (statusIcons == null) {
-            XposedBridge.log("iOS8StatusBar [QS]: statusIcons не найден в " + header.getClass().getSimpleName());
-            return;
-        }
-
-        if (dateView != null && dateView.getParent() instanceof LinearLayout) {
-            LinearLayout parent = (LinearLayout) dateView.getParent();
-            removeFromParent(statusIcons);
-            statusIcons.setPadding(0, 0, 16, 0);
-            parent.addView(statusIcons, 0, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            parent.setTag("ios8_qs");
-            XposedBridge.log("iOS8StatusBar [QS]: Иконки вставлены перед датой");
-        } else {
-            XposedBridge.log("iOS8StatusBar [QS]: header=" + header.getClass().getSimpleName()
-                    + ", dateParent=" + (dateView != null && dateView.getParent() != null
-                    ? dateView.getParent().getClass().getSimpleName() : "null"));
-        }
     }
 
     private View findByName(View root, Context context, String name) {
