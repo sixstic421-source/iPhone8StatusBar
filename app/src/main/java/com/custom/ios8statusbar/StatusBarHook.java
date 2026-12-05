@@ -4,6 +4,7 @@ import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
@@ -19,17 +20,17 @@ public class StatusBarHook implements IXposedHookLoadPackage {
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
         if (!lpparam.packageName.equals("com.android.systemui")) return;
 
-        // 1. Основной статус-бар (стабильный)
+        // 1. Основной статус-бар (рабочий стол / приложения)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 this::applyMainStatusBar);
 
-        // 2. Диагностика экрана блокировки (без перемещения View)
+        // 2. Экран блокировки (безопасный визуальный сдвиг без поломки RelativeLayout)
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
-                root -> dumpHierarchy("Keyguard", root));
+                this::applyKeyguardVisualShift);
 
-        // 3. Диагностика шторки (без перемещения View)
+        // 3. Открытая шторка (безопасный визуальный сдвиг внутри MotionLayout)
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -71,7 +72,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                         try {
                             Object viewObj = findFieldRecursive(param.thisObject, "mView");
                             if (viewObj instanceof ViewGroup) {
-                                dumpHierarchy("QS", (ViewGroup) viewObj);
+                                applyShadeVisualShift((ViewGroup) viewObj);
                             }
                         } catch (Throwable inner) {
                             XposedBridge.log("iOS8StatusBar [Ошибка ShadeHeader]: " + inner);
@@ -82,22 +83,6 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             } catch (Throwable ignored) {
             }
         }
-    }
-
-    private void dumpHierarchy(String tag, ViewGroup root) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("iOS8StatusBar [").append(tag).append("] root=").append(root.getClass().getSimpleName()).append(" | ");
-        for (int i = 0; i < root.getChildCount(); i++) {
-            View child = root.getChildAt(i);
-            String idName = "no_id";
-            if (child.getId() != View.NO_ID) {
-                try {
-                    idName = root.getResources().getResourceEntryName(child.getId());
-                } catch (Exception ignored) {}
-            }
-            sb.append(idName).append("(").append(child.getClass().getSimpleName()).append("), ");
-        }
-        XposedBridge.log(sb.toString());
     }
 
     private Object findFieldRecursive(Object target, String fieldName) throws Exception {
@@ -148,6 +133,66 @@ public class StatusBarHook implements IXposedHookLoadPackage {
 
         statusBar.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void applyKeyguardVisualShift(ViewGroup keyguardBar) {
+        if ("ios8_kg_done".equals(keyguardBar.getTag())) return;
+        keyguardBar.setTag("ios8_kg_done");
+        Context context = keyguardBar.getContext();
+
+        final View statusIcons = findByName(keyguardBar, context, "statusIcons");
+        final View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
+
+        if (statusIcons == null) return;
+
+        keyguardBar.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                if (carrierText != null && carrierText.getVisibility() != View.GONE) {
+                    carrierText.setVisibility(View.GONE);
+                }
+                int[] loc = new int[2];
+                statusIcons.getLocationOnScreen(loc);
+                float currentX = loc[0] - statusIcons.getTranslationX();
+                float targetX = 28f; // отступ от левого края экрана
+                if (currentX > 0) {
+                    statusIcons.setTranslationX(targetX - currentX);
+                }
+                return true;
+            }
+        });
+    }
+
+    private void applyShadeVisualShift(ViewGroup header) {
+        if ("ios8_qs_done".equals(header.getTag())) return;
+        header.setTag("ios8_qs_done");
+        Context context = header.getContext();
+
+        final View statusIcons = findByName(header, context, "statusIcons");
+        final View dateView = findByName(header, context, "date");
+        final View clockView = findByName(header, context, "clock");
+
+        if (statusIcons == null) return;
+
+        header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                int[] loc = new int[2];
+                statusIcons.getLocationOnScreen(loc);
+                float currentX = loc[0] - statusIcons.getTranslationX();
+                float targetX = 36f; // левый край шторки
+                if (currentX > 0) {
+                    statusIcons.setTranslationX(targetX - currentX);
+                }
+                // Сдвигаем дату/часы в шторке вправо от иконок сети, чтобы не наезжали друг на друга
+                float shiftRight = statusIcons.getWidth() + 16f;
+                if (shiftRight > 16f) {
+                    if (clockView != null) clockView.setTranslationX(shiftRight);
+                    if (dateView != null) dateView.setTranslationX(shiftRight);
+                }
+                return true;
+            }
+        });
     }
 
     private View findByName(View root, Context context, String name) {
