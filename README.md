@@ -30,7 +30,7 @@
 
 ---
 
-## 📸 Screenshots
+## 📸 Screenshot
 
 | Home Screen | Lockscreen | Quick Settings |
 | :---: | :---: | :---: |
