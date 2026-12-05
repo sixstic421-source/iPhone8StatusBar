@@ -38,8 +38,9 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         // 3. Полное скрытие нижнего замка на экране блокировки
         hookBottomLockIcon(lpparam.classLoader);
 
-        // 4. Блокируем увеличение шрифта часов в шторке на уровне TextView.setTextSize
+        // 4. Намертво блокируем увеличение шрифта и масштаба (scaleX/scaleY) часов в шторке
         hookShadeClockTextSize();
+        hookShadeClockScale();
 
         // 5. Открытая и компактная шторка: дата слева, часы строго по центру в ряд с датой
         hookShadeHeader(lpparam.classLoader);
@@ -66,6 +67,28 @@ public class StatusBarHook implements IXposedHookLoadPackage {
             });
         } catch (Throwable t) {
             XposedBridge.log("iOS8StatusBar [Класс не найден " + className + "]: " + t.getMessage());
+        }
+    }
+
+    private void hookShadeClockScale() {
+        try {
+            XposedBridge.hookAllMethods(View.class, "setScaleX", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof View && "ios8_shade_clock".equals(((View) param.thisObject).getTag())) {
+                        param.args[0] = 1.0f;
+                    }
+                }
+            });
+            XposedBridge.hookAllMethods(View.class, "setScaleY", new XC_MethodHook() {
+                @Override
+                protected void beforeHookedMethod(MethodHookParam param) {
+                    if (param.thisObject instanceof View && "ios8_shade_clock".equals(((View) param.thisObject).getTag())) {
+                        param.args[0] = 1.0f;
+                    }
+                }
+            });
+        } catch (Throwable ignored) {
         }
     }
 
@@ -211,24 +234,20 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         leftBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         leftBox.setPadding(dpToPx(context, 10), 0, 0, 0);
         leftBox.addView(statusIcons);
-
-        FrameLayout centerBox = new FrameLayout(context);
-        centerBox.addView(clock, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-
-        overlay.addView(leftBox, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
-        overlay.addView(centerBox, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-
-        statusBar.addView(overlay, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-    }
-
-    private void applyKeyguardStatusBar(ViewGroup keyguardBar) {
-        if ("ios8_kg_done".equals(keyguardBar.getTag())) return;
-        keyguardBar.setTag("ios8_kg_done");
-        final Context context = keyguardBar.getContext();
+FrameLayout centerBox = new FrameLayout(context);
+centerBox.addView(clock, new FrameLayout.LayoutParams(
+ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+overlay.addView(leftBox, new FrameLayout.LayoutParams(
+ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+overlay.addView(centerBox, new FrameLayout.LayoutParams(
+ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+statusBar.addView(overlay, new ViewGroup.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+}
+private void applyKeyguardStatusBar(ViewGroup keyguardBar) {
+if ("ios8_kg_done".equals(keyguardBar.getTag())) return;
+keyguardBar.setTag("ios8_kg_done");
+final Context context = keyguardBar.getContext();
 final View statusIcons = findByName(keyguardBar, context, "statusIcons");
 final View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
 ImageView topLock = new ImageView(context);
@@ -274,6 +293,8 @@ final View carrierGroup = findByName(header, context, "carrier_group");
 final View systemIcons = findByName(header, context, "shade_header_system_icons");
 if (clockView != null) {
 clockView.setTag("ios8_shade_clock");
+clockView.setScaleX(1.0f);
+clockView.setScaleY(1.0f);
 if (clockView instanceof TextView && dateView instanceof TextView) {
 float datePx = ((TextView) dateView).getTextSize();
 if (datePx > 0f) {
@@ -296,12 +317,8 @@ float rawDateLeftX = dateLoc[0] - dateView.getTranslationX();
 float leftMarginPx = dpToPx(context, 16);
 dateView.setTranslationX(leftMarginPx - rawDateLeftX);
 }
-// 2. Часы всегда в масштабе 1.0f строго по центру в ряд с датой и плавно исчезают/появляются
+// 2. Часы строго по центру в ряд с датой и плавно исчезают/появляются
 if (clockView != null && clockView.getWidth() > 0) {
-clockView.setPivotX(0f);
-clockView.setPivotY(0f);
-if (clockView.getScaleX() != 1.0f) clockView.setScaleX(1.0f);
-if (clockView.getScaleY() != 1.0f) clockView.setScaleY(1.0f);
 float syncAlpha = header.getAlpha();
 if (systemIcons != null && systemIcons.getAlpha() < syncAlpha) {
 syncAlpha = systemIcons.getAlpha();
