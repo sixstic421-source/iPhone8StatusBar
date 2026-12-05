@@ -4,11 +4,10 @@
 
 **Classic iOS 8 status bar layout for modern AOSP / LineageOS devices.**
 
-[![Build Xposed Module](https://github.com)](https://github.com)
-
-`Android 13 – 16` • `LSPosed / Vector API` • `LineageOS 20 / 24`
+`Android 13 – 16` • `LSPosed / Vector API` • `LineageOS 20 / 24` • `Status: Passing`
 
 </div>
+
 
 
 ---
