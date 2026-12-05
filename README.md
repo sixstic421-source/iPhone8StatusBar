@@ -32,11 +32,9 @@
 
 ## 📸 Screenshots
 
-> *Tip: Upload your screenshots to a `screenshots/` folder in this repo and replace the paths below.*
-
 | Home Screen | Lockscreen | Quick Settings |
 | :---: | :---: | :---: |
-| <img src="screenshots/home.png" width="240"/> | <img src="screenshots/lockscreen.png" width="240"/> | <img src="screenshots/qs.png" width="240"/> |
+| <img src="screenshots/home.jpg" width="240"/> | <img src="screenshots/lockscreen.jpg" width="240"/> | <img src="screenshots/qs.jpg" width="240"/> |
 
 ---
 
