@@ -25,12 +25,12 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 "com.android.systemui.statusbar.phone.PhoneStatusBarView",
                 this::applyMainStatusBar);
 
-        // 2. Экран блокировки (безопасный визуальный сдвиг без поломки RelativeLayout)
+        // 2. Экран блокировки
         hookViewInflate(lpparam.classLoader,
                 "com.android.systemui.statusbar.phone.KeyguardStatusBarView",
                 this::applyKeyguardVisualShift);
 
-        // 3. Открытая шторка (безопасный визуальный сдвиг внутри MotionLayout)
+        // 3. Открытая шторка (Android 13-16)
         hookShadeHeader(lpparam.classLoader);
     }
 
@@ -99,6 +99,10 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         return null;
     }
 
+    private int dpToPx(Context context, float dp) {
+        return Math.round(dp * context.getResources().getDisplayMetrics().density);
+    }
+
     private void applyMainStatusBar(ViewGroup statusBar) {
         if (statusBar.findViewWithTag("ios8_main") != null) return;
         Context context = statusBar.getContext();
@@ -119,7 +123,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         LinearLayout leftBox = new LinearLayout(context);
         leftBox.setOrientation(LinearLayout.HORIZONTAL);
         leftBox.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-        leftBox.setPadding(28, 0, 0, 0);
+        leftBox.setPadding(dpToPx(context, 10), 0, 0, 0);
         leftBox.addView(statusIcons);
 
         FrameLayout centerBox = new FrameLayout(context);
@@ -138,7 +142,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
     private void applyKeyguardVisualShift(ViewGroup keyguardBar) {
         if ("ios8_kg_done".equals(keyguardBar.getTag())) return;
         keyguardBar.setTag("ios8_kg_done");
-        Context context = keyguardBar.getContext();
+        final Context context = keyguardBar.getContext();
 
         final View statusIcons = findByName(keyguardBar, context, "statusIcons");
         final View carrierText = findByName(keyguardBar, context, "keyguard_carrier_text");
@@ -154,7 +158,7 @@ public class StatusBarHook implements IXposedHookLoadPackage {
                 int[] loc = new int[2];
                 statusIcons.getLocationOnScreen(loc);
                 float currentX = loc[0] - statusIcons.getTranslationX();
-                float targetX = 28f; // отступ от левого края экрана
+                float targetX = dpToPx(context, 10);
                 if (currentX > 0) {
                     statusIcons.setTranslationX(targetX - currentX);
                 }
@@ -163,32 +167,47 @@ public class StatusBarHook implements IXposedHookLoadPackage {
         });
     }
 
-    private void applyShadeVisualShift(ViewGroup header) {
+    private void applyShadeVisualShift(final ViewGroup header) {
         if ("ios8_qs_done".equals(header.getTag())) return;
         header.setTag("ios8_qs_done");
-        Context context = header.getContext();
+        final Context context = header.getContext();
 
         final View statusIcons = findByName(header, context, "statusIcons");
         final View dateView = findByName(header, context, "date");
         final View clockView = findByName(header, context, "clock");
-
-        if (statusIcons == null) return;
+        final View carrierGroup = findByName(header, context, "carrier_group");
 
         header.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
-                int[] loc = new int[2];
-                statusIcons.getLocationOnScreen(loc);
-                float currentX = loc[0] - statusIcons.getTranslationX();
-                float targetX = 36f; // левый край шторки
-                if (currentX > 0) {
-                    statusIcons.setTranslationX(targetX - currentX);
+                int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+
+                // 1. Скрываем дату и оператора в шторке, чтобы оставить только часы по центру
+                if (dateView != null && dateView.getVisibility() != View.GONE) {
+                    dateView.setVisibility(View.GONE);
                 }
-                // Сдвигаем дату/часы в шторке вправо от иконок сети, чтобы не наезжали друг на друга
-                float shiftRight = statusIcons.getWidth() + 16f;
-                if (shiftRight > 16f) {
-                    if (clockView != null) clockView.setTranslationX(shiftRight);
-                    if (dateView != null) dateView.setTranslationX(shiftRight);
+                if (carrierGroup != null && carrierGroup.getVisibility() != View.GONE) {
+                    carrierGroup.setVisibility(View.GONE);
+                }
+
+                // 2. Ставим часы строго по центру экрана
+                if (clockView != null && clockView.getWidth() > 0) {
+                    int[] clockLoc = new int[2];
+                    clockView.getLocationOnScreen(clockLoc);
+                    float rawClockX = clockLoc[0] - clockView.getTranslationX();
+                    float centerTargetX = (screenWidth - clockView.getWidth()) / 2f;
+                    clockView.setTranslationX(centerTargetX - rawClockX);
+                }
+
+                // 3. Ставим иконки сети и Wi-Fi в левый угол (только если они ещё не уехали за экран)
+                if (statusIcons != null && statusIcons.getWidth() > 0) {
+                    int[] iconLoc = new int[2];
+                    statusIcons.getLocationOnScreen(iconLoc);
+                    float rawIconX = iconLoc[0] - statusIcons.getTranslationX();
+                    float leftTargetX = dpToPx(context, 14);
+                    if (rawIconX > leftTargetX) {
+                        statusIcons.setTranslationX(leftTargetX - rawIconX);
+                    }
                 }
                 return true;
             }
